@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+
+# ============================================================================
+# SOPS / age : ne JAMAIS commiter les clés privées ni les fichiers décryptés
+# ============================================================================
+# Clés privées age (jamais en clair dans Git)
+age-key.txt
+*.age.key
+.config/sops/age/
+
+# Fichiers décryptés temporairement (uniquement les .enc.yaml vont dans Git)
+secrets/vault-credentials.yaml
+secrets/*.yaml
+!secrets/*.enc.yaml
+!secrets/*.example
+
+# Docker
+*.log

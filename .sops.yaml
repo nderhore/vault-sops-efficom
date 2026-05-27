@@ -1,0 +1,22 @@
+# Configuration SOPS — chiffrement par défaut pour les secrets de ce repo.
+#
+# 1. Génère ta clé age (une fois) :
+#       age-keygen -o ~/.config/sops/age/keys.txt
+#
+# 2. Remplace la valeur 'age:' ci-dessous par TA clé publique (commence par age1...) :
+#       grep "public key:" ~/.config/sops/age/keys.txt
+#
+# 3. Toute écriture/chiffrement utilisera cette clé. Le déchiffrement nécessitera
+#    la clé privée correspondante (jamais commitée).
+#
+creation_rules:
+  # Tous les fichiers *.enc.yaml et secrets/*.yaml sont chiffrés avec age
+  - path_regex: \.enc\.ya?ml$
+    encrypted_regex: '^(role_id|secret_id|password|token|addr|.*_key|.*_secret)$'
+    age: >-
+      age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+
+  - path_regex: ^secrets/.*\.ya?ml$
+    encrypted_regex: '^(role_id|secret_id|password|token|addr|.*_key|.*_secret)$'
+    age: >-
+      age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p

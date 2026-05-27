@@ -1,0 +1,140 @@
+services:
+  # ---------------------------------------------------------------------------
+  # Vault en mode dev (single-node, in-memory) — UNIQUEMENT POUR LE TP
+  # En prod : cluster Raft 3+ noeuds, auto-unseal KMS, audit logs activés.
+  # ---------------------------------------------------------------------------
+  vault:
+    image: hashicorp/vault:1.17
+    container_name: vault
+    cap_add:
+      - IPC_LOCK
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_ROOT_TOKEN:-root-dev-token}
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://0.0.0.0:8200
+    ports:
+      - "8200:8200"
+    networks:
+      - backend
+    command: server -dev
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8200/v1/sys/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # Job one-shot : configure Vault (engine DB + role dynamique + AppRole)
+  # Tourne une seule fois après que vault et db soient healthy.
+  # ---------------------------------------------------------------------------
+  vault-init:
+    image: hashicorp/vault:1.17
+    container_name: vault-init
+    depends_on:
+      vault:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_ROOT_TOKEN:-root-dev-token}
+      POSTGRES_ADMIN_USER: ${POSTGRES_ADMIN_USER:-flask_admin}
+      POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Variable POSTGRES_ADMIN_PASSWORD requise}
+      POSTGRES_HOST: db
+      POSTGRES_DB: flask_db
+    volumes:
+      - ./vault/init-vault.sh:/init-vault.sh:ro
+      - ./vault/policies:/vault/policies:ro
+      - ./secrets:/workspace/secrets    # sortie : vault-credentials.yaml
+    entrypoint: ["/bin/sh", "/init-vault.sh"]
+    networks:
+      - backend
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # API Flask : plus AUCUN secret en variable d'environnement
+  # Les creds DB sont obtenus dynamiquement via Vault au runtime.
+  # ---------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+    container_name: flask-api
+    ports:
+      - "5001:5000"
+    environment:
+      FLASK_ENV: production
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: flask_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      # Chemin vers le fichier décrypté par SOPS (monté en volume read-only)
+      VAULT_CREDS_PATH: /run/secrets/vault-credentials.yaml
+    volumes:
+      # Fichier décrypté par `make decrypt` sur l'host, monté read-only
+      - ./secrets/vault-credentials.yaml:/run/secrets/vault-credentials.yaml:ro
+    networks:
+      - frontend
+      - backend
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      vault:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:5000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL : on configure l'utilisateur "admin" (utilisé PAR Vault)
+  # Le mot de passe admin est dans .env (qui peut être chiffré SOPS aussi).
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:15-alpine
+    container_name: postgres-db
+    environment:
+      POSTGRES_DB: flask_db
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-flask_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Variable POSTGRES_ADMIN_PASSWORD requise}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-flask_admin} -d flask_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis-cache
+    command: redis-server --appendonly yes
+    networks:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+networks:
+  frontend:
+    driver: bridge
+    name: flask_frontend
+  backend:
+    driver: bridge
+    name: flask_backend  # Vault doit être joignable depuis l'app et le job init
+
+volumes:
+  db_data:
+    name: flask_db_data
