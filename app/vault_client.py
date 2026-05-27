@@ -55,7 +55,7 @@ class VaultClient:
         )
         if not self.client.is_authenticated():
             raise RuntimeError("Échec authentification AppRole auprès de Vault")
-        logger.info("✅ Authentifié auprès de Vault via AppRole")
+        logger.info("Authentifié auprès de Vault via AppRole")
 
     # ------------------------------------------------------------------
     # Credentials dynamiques PostgreSQL
@@ -103,10 +103,10 @@ class VaultClient:
         """Renouvelle le lease courant. Retourne False si max_ttl atteint."""
         try:
             self.client.sys.renew_lease(lease_id=self._lease_id)
-            logger.info("♻️  Lease renouvelé : %s", self._lease_id)
+            logger.info("Lease renouvelé : %s", self._lease_id)
             return True
         except Exception as e:
-            logger.warning("⏰ Renouvellement impossible (max_ttl ?) : %s", e)
+            logger.warning("Renouvellement impossible (max_ttl ?) : %s", e)
             return False
 
     def _start_renewer(self):
@@ -124,7 +124,7 @@ class VaultClient:
 
                 if not self._renew_lease():
                     # max_ttl atteint → on génère un tout nouveau couple
-                    logger.info("🔄 Génération de nouveaux credentials...")
+                    logger.info("Génération de nouveaux credentials...")
                     self.refresh_db_credentials()
 
         t = threading.Thread(target=loop, daemon=True, name="vault-lease-renewer")

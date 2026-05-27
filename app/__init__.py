@@ -19,7 +19,7 @@ def create_app():
     app.config['REDIS_HOST'] = os.getenv('REDIS_HOST', 'localhost')
     app.config['REDIS_PORT'] = int(os.getenv('REDIS_PORT', '6379'))
 
-    # ⚠️ Plus de DB_USER ni DB_PASSWORD en variable d'env !
+    # Plus de DB_USER ni DB_PASSWORD en variable d'env !
     # Les credentials PostgreSQL sont générés dynamiquement par Vault.
     from .vault_client import init_vault
     init_vault(app)

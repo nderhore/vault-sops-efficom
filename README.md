@@ -24,27 +24,6 @@ DB_PASSWORD=supersecret123    # statique, partagé, jamais roté, commité dans 
 
 ---
 
-## Architecture
-
-```
-                approle login         ┌───────────┐
-   ┌────────────┐ ───────────────────►│           │
-   │ Flask API  │                     │   Vault   │
-   │            │◄────── token ───────│           │
-   │   (hvac)   │                     │  engine:  │
-   │            │  GET database/      │    DB     │
-   │            │  creds/flask-api    │  role:    │
-   │            │◄── user / password ─│   TTL 1h  │
-   └─────┬──────┘                     └─────┬─────┘
-         │                                  │ admin user
-         │                                  ▼
-         │ psql (creds dynamiques)    ┌──────────┐
-         └───────────────────────────►│ Postgres │
-                                      │ CREATE   │
-                                      │  ROLE... │
-                                      └──────────┘
-```
-
 ### Flux SOPS
 
 ```

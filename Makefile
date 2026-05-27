@@ -44,8 +44,8 @@ encrypt: ## Chiffre secrets/vault-credentials.yaml avec SOPS+age
 	@test -f $(SECRETS_PLAIN) || (echo "$(SECRETS_PLAIN) introuvable. Lance d'abord 'make vault-init'."; exit 1)
 	sops -e $(SECRETS_PLAIN) > $(SECRETS_ENC)
 	@shred -u $(SECRETS_PLAIN) 2>/dev/null || rm -f $(SECRETS_PLAIN)
-	@echo "🔒 Fichier chiffré : $(SECRETS_ENC)"
-	@echo "🗑️  Fichier en clair supprimé."
+	@echo "Fichier chiffré : $(SECRETS_ENC)"
+	@echo "Fichier en clair supprimé."
 	@echo "→ git add $(SECRETS_ENC) && git commit"
 
 decrypt: ## Déchiffre secrets/vault-credentials.enc.yaml en local (jamais commité)
