@@ -1,7 +1,6 @@
 services:
   # ---------------------------------------------------------------------------
-  # Vault en mode dev (single-node, in-memory) — UNIQUEMENT POUR LE TP
-  # En prod : cluster Raft 3+ noeuds, auto-unseal KMS, audit logs activés.
+  # Vault en mode dev (single-node, in-memory) - POUR LE TP UNIQUEMENT
   # ---------------------------------------------------------------------------
   vault:
     image: hashicorp/vault:1.17
@@ -24,8 +23,7 @@ services:
       retries: 10
 
   # ---------------------------------------------------------------------------
-  # Job one-shot : configure Vault (engine DB + role dynamique + AppRole)
-  # Tourne une seule fois après que vault et db soient healthy.
+  # Job one-shot : configure Vault et ecrit role_id + secret_id dans secrets/
   # ---------------------------------------------------------------------------
   vault-init:
     image: hashicorp/vault:1.17
@@ -45,15 +43,38 @@ services:
     volumes:
       - ./vault/init-vault.sh:/init-vault.sh:ro
       - ./vault/policies:/vault/policies:ro
-      - ./secrets:/workspace/secrets    # sortie : vault-credentials.yaml
+      - ./secrets:/workspace/secrets
     entrypoint: ["/bin/sh", "/init-vault.sh"]
     networks:
       - backend
     restart: "no"
 
   # ---------------------------------------------------------------------------
-  # API Flask : plus AUCUN secret en variable d'environnement
-  # Les creds DB sont obtenus dynamiquement via Vault au runtime.
+  # SIDECAR Vault Agent
+  # - Se loggue tout seul (AppRole), renouvelle son token tout seul
+  # - Lit le secret database/creds/flask-api-role
+  # - Ecrit /shared/db.env (vu par l'API)
+  # - Renouvelle/regenere les creds avant expiration
+  # ---------------------------------------------------------------------------
+  vault-agent:
+    image: hashicorp/vault:1.17
+    container_name: vault-agent
+    depends_on:
+      vault:
+        condition: service_healthy
+    volumes:
+      - ./vault/agent.hcl:/vault/config/agent.hcl:ro
+      - ./vault/templates:/vault/templates:ro
+      - ./secrets/role_id:/vault/approle/role_id:ro
+      - ./secrets/secret_id:/vault/approle/secret_id:ro
+      - shared-secrets:/shared
+    command: ["vault", "agent", "-config=/vault/config/agent.hcl"]
+    networks:
+      - backend
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # API Flask : lit /shared/db.env ecrit par Vault Agent
   # ---------------------------------------------------------------------------
   api:
     build:
@@ -68,11 +89,9 @@ services:
       DB_NAME: flask_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      # Chemin vers le fichier décrypté par SOPS (monté en volume read-only)
-      VAULT_CREDS_PATH: /run/secrets/vault-credentials.yaml
+      DB_CREDS_FILE: /shared/db.env
     volumes:
-      # Fichier décrypté par `make decrypt` sur l'host, monté read-only
-      - ./secrets/vault-credentials.yaml:/run/secrets/vault-credentials.yaml:ro
+      - shared-secrets:/shared:ro
     networks:
       - frontend
       - backend
@@ -81,8 +100,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
-      vault:
-        condition: service_healthy
+      vault-agent:
+        condition: service_started
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:5000/health')"]
@@ -91,10 +110,6 @@ services:
       retries: 3
       start_period: 30s
 
-  # ---------------------------------------------------------------------------
-  # PostgreSQL : on configure l'utilisateur "admin" (utilisé PAR Vault)
-  # Le mot de passe admin est dans .env (qui peut être chiffré SOPS aussi).
-  # ---------------------------------------------------------------------------
   db:
     image: postgres:15-alpine
     container_name: postgres-db
@@ -133,8 +148,10 @@ networks:
     name: flask_frontend
   backend:
     driver: bridge
-    name: flask_backend  # Vault doit être joignable depuis l'app et le job init
+    name: flask_backend
 
 volumes:
   db_data:
     name: flask_db_data
+  shared-secrets:
+    name: flask_shared_secrets
